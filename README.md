@@ -34,3 +34,6 @@ How it works: `core.py` only does wrap-safe edits (roll, flip, rotate, small col
 
 ## Animals per map
 A map file can carry `"spawns": {"density": 1, "species": {"elephant": 0, "snake": 2}, "boss": true, "herd": 3}` (all optional): overall amount, a multiplier per species (0 = none), the Alpha Lion on/off, and the start herd size. The game's map editor has sliders for it; `save_map` (MCP) and `POST /map` accept it too.
+
+## Claude editing maps (MCP)
+`generate_savanna_map` → `edit_map` (set/rect/line/replace/clear_rect) → `walk_test` (exit distances, cut-off pockets, diagonal squeezes) → `play_map` (loads it in the real game headless and returns screenshots of the start and each exit; needs the digitalsafari checkout, env `DIGITALSAFARI`) → `save_map`.

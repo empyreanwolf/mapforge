@@ -9,7 +9,7 @@ from mcp.server.fastmcp import FastMCP, Image as McpImage
 
 from .core import generate_variants, load_tile, save_tile, seam_error
 from .export import export_variants
-from .mapgen import LEGEND, SPECIES, clean_spawns, generate_map, map_json, render_preview, validate_rows
+from .mapgen import LEGEND, SPECIES, clean_spawns, edit_rows, generate_map, map_json, render_preview, validate_rows, walk_test as _walk_test
 
 mcp = FastMCP("mapforge")
 
@@ -40,6 +40,54 @@ def validate_map(text: str) -> str:
     """Check a map is playable: one start, 1-4 exits, all exits reachable, known characters, allowed size."""
     errs = validate_rows(_rows(text))
     return "OK" if not errs else "\n".join(errs)
+
+
+@mcp.tool()
+def edit_map(text: str, ops: str) -> str:
+    """Edit a map and get it back as text. ops is a JSON list, applied in order. Coordinates: x = column, y = row, from 0.
+    {"op":"set","x":3,"y":4,"c":"a"}  one cell | {"op":"rect","x":0,"y":0,"w":5,"h":3,"c":"w"}  filled box |
+    {"op":"line","x1":0,"y1":0,"x2":9,"y2":9,"c":"p"}  e.g. a path | {"op":"replace","from":"t","to":"."}  every cell |
+    {"op":"clear_rect","x":2,"y":2,"w":4,"h":4}  back to grass. Tile letters: see map_legend. Run walk_test after."""
+    try:
+        return "\n".join(edit_rows(_rows(text), json.loads(ops)))
+    except (ValueError, KeyError, json.JSONDecodeError) as e:
+        return "not edited: " + str(e)
+
+
+@mcp.tool()
+def walk_test(text: str) -> str:
+    """Walk-test a map: steps from start to each exit, free cells cut off from the start (pockets, with position),
+    and diagonal squeezes (corner-touching solids with no room to pass). Fix pockets/squeezes with edit_map."""
+    return json.dumps(_walk_test(_rows(text)))
+
+
+@mcp.tool()
+def play_map(text: str, game_root: str = "", density: float = 1.0, species: str = "") -> list:
+    """Load the map in the real game (headless, software rendering, ~1 min) and return screenshots: the start and each exit.
+    game_root = the digitalsafari checkout (default: env DIGITALSAFARI or ../digitalsafari). species as in save_map."""
+    import os, subprocess, tempfile
+    rows = _rows(text)
+    errs = validate_rows(rows)
+    if errs:
+        return ["not played: " + "; ".join(errs)]
+    root = Path(game_root or os.environ.get("DIGITALSAFARI", "") or Path(__file__).resolve().parents[2] / "digitalsafari")
+    if not (root / "tools" / "playtest.sh").exists():
+        return [f"game not found at {root}; pass game_root"]
+    sp = {}
+    if density != 1.0:
+        sp["density"] = density
+    if species.strip():
+        sp["species"] = {k.strip(): float(v) for k, v in (q.split("=") for q in species.split(",") if "=" in q)}
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "map.json"
+        f.write_text(json.dumps(map_json(rows, sp)))
+        out = Path(d) / "shots"
+        r = subprocess.run([str(root / "tools" / "playtest.sh"), "map", str(out)], env={**os.environ, "DS_MAP": str(f)},
+                           capture_output=True, text=True, timeout=300)
+        pngs = sorted(out.glob("*.png"))
+        if not pngs:
+            return ["game produced no screenshots: " + (r.stdout + r.stderr)[-400:]]
+        return [r.stdout.strip()] + [McpImage(data=p.read_bytes(), format="png") for p in pngs]
 
 
 @mcp.tool()
@@ -101,3 +149,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

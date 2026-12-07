@@ -281,3 +281,88 @@ def map_json(rows, spawns=None) -> dict:
     if s:
         d["spawns"] = s
     return d
+
+
+def edit_rows(rows: list[str], ops: list[dict]) -> list[str]:
+    """Apply edits: {"op":"set","x":,"y":,"c":"a"} | {"op":"rect","x":,"y":,"w":,"h":,"c":"w"} |
+    {"op":"line","x1":,"y1":,"x2":,"y2":,"c":"p"} | {"op":"replace","from":"t","to":"."} |
+    {"op":"clear_rect","x":,"y":,"w":,"h":} (back to grass). S and X are single/limited: moving them is done by set."""
+    w = max(len(r) for r in rows)
+    g = [list(r.ljust(w, ".")) for r in rows]
+    h = len(g)
+
+    def put(x, y, c):
+        if c not in LEGEND:
+            raise ValueError(f"unknown tile {c!r}")
+        if 0 <= x < w and 0 <= y < h:
+            g[y][x] = c
+
+    for o in ops:
+        k = o.get("op")
+        if k == "set":
+            put(int(o["x"]), int(o["y"]), o["c"])
+        elif k in ("rect", "clear_rect"):
+            c = o.get("c", ".") if k == "rect" else "."
+            for yy in range(int(o["y"]), int(o["y"]) + int(o["h"])):
+                for xx in range(int(o["x"]), int(o["x"]) + int(o["w"])):
+                    put(xx, yy, c)
+        elif k == "line":
+            x1, y1, x2, y2 = (int(o[v]) for v in ("x1", "y1", "x2", "y2"))
+            n = max(abs(x2 - x1), abs(y2 - y1), 1)
+            for i in range(n + 1):
+                put(round(x1 + (x2 - x1) * i / n), round(y1 + (y2 - y1) * i / n), o["c"])
+        elif k == "replace":
+            for row in g:
+                for i, ch in enumerate(row):
+                    if ch == o["from"]:
+                        row[i] = o["to"]
+        else:
+            raise ValueError(f"unknown op {k!r}")
+    return ["".join(r) for r in g]
+
+
+def walk_test(rows: list[str]) -> dict:
+    """Can the player get everywhere that matters? Start->each exit path length (cells), free cells cut off
+    from the start (pockets), and diagonal-only squeezes (two solids touching at a corner, no room to pass)."""
+    from collections import deque
+    w = max(len(r) for r in rows)
+    g = [list(r.ljust(w, ".")) for r in rows]
+    h = len(g)
+    starts = [(x, y) for y in range(h) for x in range(w) if g[y][x] == "S"]
+    exits = [(x, y) for y in range(h) for x in range(w) if g[y][x] == "X"]
+    out: dict = {"start": starts[0] if starts else None, "exits": [], "pockets": [], "squeezes": []}
+    if not starts:
+        return {**out, "ok": False, "error": "no start"}
+    dist = {starts[0]: 0}
+    q = deque([starts[0]])
+    while q:
+        x, y = q.popleft()
+        for n in _neighbors(x, y, w, h):
+            if n not in dist and _free(g[n[1]][n[0]]):
+                dist[n] = dist[(x, y)] + 1
+                q.append(n)
+    for e in exits:
+        out["exits"].append({"at": e, "steps": dist.get(e)})
+    free = {(x, y) for y in range(h) for x in range(w) if _free(g[y][x])}
+    left, seen = free - set(dist), set()
+    for c in sorted(left):
+        if c in seen:
+            continue
+        comp, todo = {c}, [c]
+        while todo:
+            x, y = todo.pop()
+            for n in _neighbors(x, y, w, h):
+                if n in left and n not in comp:
+                    comp.add(n)
+                    todo.append(n)
+        seen |= comp
+        out["pockets"].append({"cells": len(comp), "at": min(comp)})
+    for y in range(h - 1):
+        for x in range(w - 1):
+            a, b, c, d = g[y][x], g[y][x + 1], g[y + 1][x], g[y + 1][x + 1]
+            if (not _free(a) and not _free(d) and _free(b) and _free(c)) or (not _free(b) and not _free(c) and _free(a) and _free(d)):
+                if (b if _free(b) else a) and not (x, y) in out["squeezes"]:
+                    out["squeezes"].append((x, y))
+    out["reachable_pct"] = round(100 * len(dist) / max(1, len(free)), 1)
+    out["ok"] = all(e["steps"] is not None for e in out["exits"]) and bool(exits)
+    return out

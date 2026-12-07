@@ -137,3 +137,15 @@ def test_mcp_save_map_with_animals(tmp_path):
     d = json.loads((tmp_path / "a.json").read_text())
     assert d["spawns"] == {"density": 1.5, "species": {"elephant": 0.0, "snake": 2.0}, "boss": False}
     assert not (tmp_path / "b.json").exists()
+
+
+def test_edit_and_walk_test():
+    from mapforge.mapgen import edit_rows, walk_test
+    rows = edit_rows(["S....X", "......", "......", "......", "......", "......", "......", "......"], [{"op": "rect", "x": 3, "y": 0, "w": 1, "h": 8, "c": "r"}])
+    assert rows[0][3] == "r" and rows[7][3] == "r"
+    r = walk_test(rows)
+    assert not r["ok"] and r["exits"][0]["steps"] is None and r["pockets"]
+    rows = edit_rows(rows, [{"op": "set", "x": 3, "y": 4, "c": "."}])
+    assert walk_test(rows)["ok"]
+    r = walk_test(edit_rows(rows, [{"op": "set", "x": 2, "y": 3, "c": "r"}, {"op": "set", "x": 3, "y": 5, "c": "."}]))
+    assert r["exits"][0]["steps"] is not None
