@@ -1,0 +1,255 @@
+"""Savanna map generation: WFC from example maps + rules that make the result playable.
+
+Output matches Digital Sanctuary's map text: one character per cell, S = player start, X = exit."""
+from __future__ import annotations
+
+import heapq
+import json
+from pathlib import Path
+
+from PIL import Image
+
+from .wfc import Contradiction, PatternSet, solve
+
+EXAMPLES_DIR = Path(__file__).parent / "examples"
+MIN_SIZE, MAX_SIZE = (8, 8), (96, 64)
+
+LEGEND = {  # character -> (name, solid, colour). Mirrors MapData.TILES in the game.
+    ".": ("grass", False, "#D9B84A"), "p": ("path", False, "#8B5A2B"), "w": ("water", False, "#2E8BC0"),
+    "t": ("tall grass", False, "#E08A1E"), "b": ("bush", False, "#6B8E23"), "r": ("rock", True, "#808080"),
+    "a": ("acacia", True, "#1B5E20"), "d": ("dead tree", True, "#4E342E"), "m": ("termite mound", True, "#B5651D"),
+    "e": ("reeds", False, "#00B8A9"), "S": ("start", False, "#FF0000"), "X": ("exit", False, "#FF00FF"),
+}
+SOLID = {c for c, (_, s, _) in LEGEND.items() if s}
+_cache: dict[tuple, PatternSet] = {}
+
+
+def load_examples(paths: list[str | Path] | None = None) -> list[list[str]]:
+    """Example maps as lists of rows. Start/exit markers are removed so they are not learned."""
+    files = [Path(p) for p in paths] if paths else sorted(EXAMPLES_DIR.glob("*.txt"))
+    out = []
+    for f in files:
+        text = f.read_text()
+        if f.suffix == ".json":
+            rows = json.loads(text)["rows"]
+        else:
+            rows = [r for r in text.replace("\r", "").split("\n") if r.strip() and not r.startswith("```")]
+        w = max(len(r) for r in rows)
+        rows = [("".join(c if c in LEGEND and c not in "SX" else "." for c in r)).ljust(w, ".") for r in rows]
+        out.append(rows)
+    return out
+
+
+def _patterns(paths: list | None, n: int, symmetry: str = "mirror") -> PatternSet:
+    key = (tuple(str(p) for p in paths) if paths else None, n, symmetry)
+    if key not in _cache:
+        _cache[key] = PatternSet(load_examples(paths), n=n, symmetry=symmetry)
+    return _cache[key]
+
+
+GROUND = {"w": "w", "p": "p"}  # everything else counts as plain ground for stage 1
+PROPS_ON_GROUND = ".tbradme"
+
+
+def _down(rows: list[str]) -> list[str]:
+    """Halve a ground map: each 2x2 block becomes water if any water, else path if any path, else ground."""
+    out = []
+    for y in range(0, len(rows) - 1, 2):
+        line = ""
+        for x in range(0, len(rows[y]) - 1, 2):
+            blk = rows[y][x:x + 2] + rows[y + 1][x:x + 2]
+            line += "w" if blk.count("w") >= 2 else ("p" if "p" in blk else ".")
+        out.append(line)
+    return out
+
+
+def _up_smooth(half: list[str], width: int, height: int) -> list[str]:
+    """Double a ground map, then round the water edges with one majority pass (paths are left alone)."""
+    g = [[half[min(y // 2, len(half) - 1)][min(x // 2, len(half[0]) - 1)] for x in range(width)] for y in range(height)]
+    out = [row[:] for row in g]
+    for y in range(height):
+        for x in range(width):
+            if g[y][x] == "p":
+                continue
+            wet = sum(1 for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+                      if 0 <= y + dy < height and 0 <= x + dx < width and g[y + dy][x + dx] == "w")
+            out[y][x] = "w" if wet >= 5 else ("." if g[y][x] == "w" and wet <= 3 else g[y][x])
+    return ["".join(r) for r in out]
+
+
+def _two_stage(width: int, height: int, seed: int, bias: dict | None, examples: list | None, n: int) -> list[str]:
+    """Stage 1: WFC over water / path / ground at half resolution (ponds, paths, open land), then doubled and smoothed.
+    Stage 2: WFC over the full alphabet, locked to that ground (props only on land, reeds by the water)."""
+    key = ("ground", tuple(str(p) for p in examples) if examples else None)
+    if key not in _cache:
+        ex = [_down(["".join(GROUND.get(c, ".") for c in r) for r in rows]) for rows in load_examples(examples)]
+        _cache[key] = PatternSet(ex, n=3, symmetry="full")
+    half = solve(_cache[key], (width + 1) // 2, (height + 1) // 2, seed, bias)
+    ground = _up_smooth(half, width, height)
+    props = _patterns(examples, n)
+    rows = None
+    for level in range(4):  # strict first, then loosen: paths free, water free, nothing locked
+        allowed = {}
+        for y, row in enumerate(ground):
+            for x, c in enumerate(row):
+                if c == "w" and level < 2:
+                    allowed[(x, y)] = "w"
+                elif c == "p" and level < 1:
+                    allowed[(x, y)] = "p"
+                elif c == "." and level < 3:
+                    allowed[(x, y)] = PROPS_ON_GROUND
+        try:
+            rows = solve(props, width, height, seed + 7, bias, allowed=allowed, tries=6)
+            break
+        except Contradiction:
+            continue
+    if rows is None:
+        rows = ground
+    out = []
+    for y in range(height):  # the stage 1 ground always wins
+        line = ""
+        for x in range(width):
+            g, c = ground[y][x], rows[y][x]
+            line += g if g in "wp" else (c if c not in "wp" else ".")
+        out.append(line)
+    return out
+
+
+def _neighbors(x: int, y: int, w: int, h: int):
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        if 0 <= x + dx < w and 0 <= y + dy < h:
+            yield x + dx, y + dy
+
+
+def _cost(ch: str) -> float:
+    if ch == "w":
+        return 9.0
+    if ch in SOLID:
+        return 6.0
+    return 0.6 if ch == "p" else 1.0
+
+
+def _carve(g: list[list[str]], a: tuple[int, int], b: tuple[int, int]) -> None:
+    """Cheapest route from a to b; water becomes a ford (path) and solid props along it are removed."""
+    h, w = len(g), len(g[0])
+    best = {a: 0.0}
+    prev: dict = {}
+    pq = [(0.0, a)]
+    while pq:
+        d, cur = heapq.heappop(pq)
+        if cur == b:
+            break
+        if d > best.get(cur, 1e9):
+            continue
+        for n in _neighbors(*cur, w, h):
+            nd = d + _cost(g[n[1]][n[0]])
+            if nd < best.get(n, 1e9):
+                best[n] = nd
+                prev[n] = cur
+                heapq.heappush(pq, (nd, n))
+    cur = b
+    while cur != a:
+        x, y = cur
+        if g[y][x] == "w" or g[y][x] in SOLID:
+            g[y][x] = "p"
+        cur = prev[cur]
+
+
+def _reach(g: list[list[str]], start: tuple[int, int]) -> set[tuple[int, int]]:
+    h, w = len(g), len(g[0])
+    seen = {start}
+    todo = [start]
+    while todo:
+        x, y = todo.pop()
+        for n in _neighbors(x, y, w, h):
+            ch = g[n[1]][n[0]]
+            if n not in seen and ch != "w" and ch not in SOLID:
+                seen.add(n)
+                todo.append(n)
+    return seen
+
+
+def _free(ch: str) -> bool:
+    return ch not in SOLID and ch != "w"
+
+
+def generate_map(width: int = 48, height: int = 32, seed: int = 1, exits: int = 2,
+                 bias: dict[str, float] | None = None, examples: list | None = None, pattern_size: int = 2) -> dict:
+    """Returns {"rows": [...], "text": str, "seed": int, "warnings": [...]}."""
+    if not (MIN_SIZE[0] <= width <= MAX_SIZE[0] and MIN_SIZE[1] <= height <= MAX_SIZE[1]):
+        raise ValueError(f"size must be {MIN_SIZE} to {MAX_SIZE}")
+    exits = max(1, min(4, int(exits)))
+    rows = _two_stage(width, height, seed, bias, examples, pattern_size)
+    g = [list(r) for r in rows]
+    warnings: list[str] = []
+    # start: free cell nearest the left-middle; exits: free cells near the other edges, well apart
+    def nearest_free(tx: int, ty: int, taken: list[tuple[int, int]], min_gap: float) -> tuple[int, int]:
+        cand = [(abs(x - tx) + abs(y - ty), x, y) for y in range(height) for x in range(width)
+                if _free(g[y][x]) and all(abs(x - a) + abs(y - b) >= min_gap for a, b in taken)]
+        if not cand:
+            raise ValueError("no free cell for a marker")
+        _, x, y = min(cand)
+        return x, y
+    start = nearest_free(2, height // 2, [], 0)
+    targets = [(width - 3, height // 2), (width // 2, 2), (width // 2, height - 3), (width - 3, 2)]
+    taken = [start]
+    ex = []
+    for i in range(exits):
+        tx, ty = targets[i]
+        p = nearest_free(tx, ty, taken, max(6, width // 5))
+        taken.append(p)
+        ex.append(p)
+    g[start[1]][start[0]] = "S"
+    for x, y in ex:
+        g[y][x] = "X"
+    seen = _reach(g, start)
+    for e in ex:
+        if e not in seen:
+            _carve(g, start, e)
+            seen = _reach(g, start)
+    for e in ex:
+        if e not in seen:
+            warnings.append(f"exit at {e} still unreachable")
+    out = ["".join(r) for r in g]
+    return {"rows": out, "text": "\n".join(out), "seed": seed, "warnings": warnings}
+
+
+def validate_rows(rows: list[str]) -> list[str]:
+    """Problems that would make a map unplayable (empty list = fine)."""
+    errs = []
+    if not rows:
+        return ["empty map"]
+    w, h = max(len(r) for r in rows), len(rows)
+    if w < MIN_SIZE[0] or h < MIN_SIZE[1] or w > MAX_SIZE[0] or h > MAX_SIZE[1]:
+        errs.append(f"size {w}x{h} outside {MIN_SIZE}..{MAX_SIZE}")
+    g = [list(r.ljust(w, ".")) for r in rows]
+    bad = {c for r in rows for c in r if c not in LEGEND}
+    if bad:
+        errs.append(f"unknown characters: {''.join(sorted(bad))}")
+    starts = [(x, y) for y in range(h) for x in range(w) if g[y][x] == "S"]
+    exits = [(x, y) for y in range(h) for x in range(w) if g[y][x] == "X"]
+    if len(starts) != 1:
+        errs.append(f"needs exactly one start (S), has {len(starts)}")
+    if not 1 <= len(exits) <= 4:
+        errs.append(f"needs 1-4 exits (X), has {len(exits)}")
+    if len(starts) == 1:
+        seen = _reach(g, starts[0])
+        for e in exits:
+            if e not in seen:
+                errs.append(f"exit at {e} is not reachable from the start")
+    return errs
+
+
+def render_preview(rows: list[str], cell: int = 14, tiles_dir: str | Path | None = None) -> Image.Image:
+    """Colour-coded picture of the map (legend colours)."""
+    w, h = max(len(r) for r in rows), len(rows)
+    img = Image.new("RGB", (w * cell, h * cell))
+    px = img.load()
+    for y, r in enumerate(rows):
+        for x, c in enumerate(r.ljust(w, ".")):
+            col = LEGEND.get(c, LEGEND["."])[2].lstrip("#")
+            rgb = tuple(int(col[i:i + 2], 16) for i in (0, 2, 4))
+            for yy in range(y * cell, (y + 1) * cell):
+                for xx in range(x * cell, (x + 1) * cell):
+                    px[xx, yy] = rgb
+    return img

@@ -5,7 +5,7 @@ from .core import generate_variants, load_tile, save_tile, seam_error
 
 
 def main(argv=None) -> None:
-    ap = argparse.ArgumentParser(prog="tilegen", description="Make look-alike tile variants.")
+    ap = argparse.ArgumentParser(prog="mapforge", description="Tiles and maps for game levels.")
     sub = ap.add_subparsers(dest="cmd")
     g = sub.add_parser("generate", help="make variants of one tile")
     g.add_argument("tile")
@@ -16,6 +16,14 @@ def main(argv=None) -> None:
     g.add_argument("--game", help="game root: also export into the game and update its manifest")
     g.add_argument("--replace", action="store_true", help="replace the kind in the manifest instead of adding")
     g.add_argument("--kind", help="tile kind for the manifest, e.g. grass")
+    m = sub.add_parser("map", help="generate a savanna map")
+    m.add_argument("--width", type=int, default=48)
+    m.add_argument("--height", type=int, default=32)
+    m.add_argument("--seed", type=int, default=1)
+    m.add_argument("--exits", type=int, default=2)
+    m.add_argument("--out", help="write JSON for the game here (otherwise prints the text)")
+    m.add_argument("--preview", help="also write a PNG preview here")
+    sub.add_parser("mcp", help="run the MCP server (stdio) for Claude")
     s = sub.add_parser("serve", help="run the local API")
     s.add_argument("--port", type=int, default=8777)
     sub.add_parser("gui", help="open the window")
@@ -31,6 +39,23 @@ def main(argv=None) -> None:
             from .export import export_variants
             export_variants(tiles, a.kind, a.game, replace=a.replace)
             print(f"exported into {a.game} as '{a.kind}'")
+    elif a.cmd == "map":
+        import json
+        from .mapgen import generate_map, render_preview
+        m = generate_map(a.width, a.height, a.seed, a.exits)
+        if a.out:
+            Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+            Path(a.out).write_text(json.dumps({"version": 1, "rows": m["rows"]}))
+            print(f"map {a.width}x{a.height} seed {a.seed} written to {a.out}")
+        else:
+            print(m["text"])
+        if a.preview:
+            render_preview(m["rows"]).save(a.preview)
+        for w in m["warnings"]:
+            print("warning:", w)
+    elif a.cmd == "mcp":
+        from .mcp_server import main as run_mcp
+        run_mcp()
     elif a.cmd == "serve":
         from .api import serve
         serve(a.port)

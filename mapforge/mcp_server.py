@@ -1,0 +1,88 @@
+"""MCP server: lets Claude make tiles and maps. Run: python -m mapforge mcp  (stdio).
+Nothing is written into a game unless a tool is called with a game_root / path."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from mcp.server.fastmcp import FastMCP, Image as McpImage
+
+from .core import generate_variants, load_tile, save_tile, seam_error
+from .export import export_variants
+from .mapgen import LEGEND, generate_map, render_preview, validate_rows
+
+mcp = FastMCP("mapforge")
+
+
+def _rows(text: str) -> list[str]:
+    return [r for r in text.replace("\r", "").split("\n") if r.strip() and not r.startswith("```")]
+
+
+@mcp.tool()
+def map_legend() -> str:
+    """The characters a map uses: name, whether it blocks walking, colour."""
+    return json.dumps({c: {"name": n, "solid": s, "colour": col} for c, (n, s, col) in LEGEND.items()}, indent=1)
+
+
+@mcp.tool()
+def generate_savanna_map(width: int = 48, height: int = 32, seed: int = 1, exits: int = 2, water: float = 1.0,
+                         trees: float = 1.0, rocks: float = 1.0, tall_grass: float = 1.0) -> str:
+    """Generate a playable savanna map (wave function collapse learned from example maps).
+    Returns the map as text (one char per cell, S = start, X = exit) plus any warnings. 8x8 to 96x64.
+    water/trees/rocks/tall_grass are density multipliers (1.0 = like the examples, 0.5 = half, 2.0 = double)."""
+    bias = {"w": water, "a": trees, "d": trees, "r": rocks, "t": tall_grass}
+    m = generate_map(width, height, seed, exits, bias)
+    return m["text"] + ("\n\nWARNINGS: " + "; ".join(m["warnings"]) if m["warnings"] else "")
+
+
+@mcp.tool()
+def validate_map(text: str) -> str:
+    """Check a map is playable: one start, 1-4 exits, all exits reachable, known characters, allowed size."""
+    errs = validate_rows(_rows(text))
+    return "OK" if not errs else "\n".join(errs)
+
+
+@mcp.tool()
+def preview_map(text: str) -> McpImage:
+    """A colour picture of a map so you can look at it."""
+    from io import BytesIO
+    buf = BytesIO()
+    render_preview(_rows(text)).save(buf, "PNG")
+    return McpImage(data=buf.getvalue(), format="png")
+
+
+@mcp.tool()
+def save_map(text: str, path: str) -> str:
+    """Save a map for the game (JSON: {"version": 1, "rows": [...]}) at `path`. Refuses invalid maps."""
+    rows = _rows(text)
+    errs = validate_rows(rows)
+    if errs:
+        return "not saved: " + "; ".join(errs)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(json.dumps({"version": 1, "rows": rows}))
+    return f"saved {path}"
+
+
+@mcp.tool()
+def make_tile_variants(tile_path: str, count: int = 6, strength: float = 0.4, seed: int = 1, out_dir: str = "tile_out",
+                       game_root: str = "", kind: str = "") -> str:
+    """Make look-alike variants of a seamless tile (wrap-safe, still tiles). Saved to out_dir.
+    With game_root and kind (e.g. grass, path, water) they are also added to that game's tile manifest."""
+    src = load_tile(tile_path)
+    tiles = generate_variants(src, count, strength, seed)
+    stem = Path(tile_path).stem
+    for i, t in enumerate(tiles, 1):
+        save_tile(t, Path(out_dir) / f"{stem}_v{i:02d}.png")
+    msg = f"{len(tiles)} variants in {out_dir} (source seam error {seam_error(src):.1f})"
+    if game_root and kind:
+        export_variants(tiles, kind, game_root)
+        msg += f"; added to {game_root} as '{kind}'"
+    return msg
+
+
+def main() -> None:
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()

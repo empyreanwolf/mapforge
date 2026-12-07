@@ -6,10 +6,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from PIL import Image
 
-from tilegen import generate_variants, seam_error
-from tilegen.api import Handler
-from tilegen.ai import make_seamless
-from tilegen.export import export_variants
+from mapforge import generate_variants, seam_error
+from mapforge.api import Handler
+from mapforge.ai import make_seamless
+from mapforge.export import export_variants
 
 SRC = Image.open(Path(__file__).resolve().parents[1] / "samples/terrain_savanna_ground_grass.png").convert("RGBA")
 
