@@ -31,3 +31,6 @@ The game reads `data/tile_variants.json`; every grass / path / water cell gets o
 **Tests:** `python -m pytest tests`
 
 How it works: `core.py` only does wrap-safe edits (roll, flip, rotate, small colour drift, soft light patches, speckles), so a tile that repeated before still repeats. Tiles that share their first/last row and column (like our grass) keep that shared edge.
+
+## Animals per map
+A map file can carry `"spawns": {"density": 1, "species": {"elephant": 0, "snake": 2}, "boss": true, "herd": 3}` (all optional): overall amount, a multiplier per species (0 = none), the Alpha Lion on/off, and the start herd size. The game's map editor has sliders for it; `save_map` (MCP) and `POST /map` accept it too.

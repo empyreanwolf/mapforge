@@ -112,3 +112,28 @@ def test_mcp_tools(tmp_path):
         bad = await ms.mcp.call_tool("save_map", {"text": "....", "path": str(tmp_path / "bad.json")})
         assert not (tmp_path / "bad.json").exists()
     asyncio.run(run())
+
+
+def test_spawn_settings_are_cleaned_and_saved(tmp_path):
+    from mapforge.mapgen import clean_spawns, map_json
+    assert clean_spawns({"density": 99, "species": {"zebra": -1}, "herd": 500, "junk": 1}) == {"density": 5.0, "species": {"zebra": 0.0}, "herd": 12}
+    assert "spawns" not in map_json(["...."])
+    srv, base = _serve()
+    try:
+        m = _post(base + "/map", {"width": 24, "height": 16, "seed": 2, "spawns": {"species": {"elephant": 0}, "boss": False}})
+        assert m["json"]["spawns"] == {"species": {"elephant": 0.0}, "boss": False}
+    finally:
+        srv.shutdown()
+
+
+def test_mcp_save_map_with_animals(tmp_path):
+    from mapforge import mcp_server as ms
+    mp = generate_map(24, 16, seed=5)["text"]
+    async def run():
+        await ms.mcp.call_tool("save_map", {"text": mp, "path": str(tmp_path / "a.json"), "species": "elephant=0,snake=2", "boss": False, "density": 1.5})
+        bad = await ms.mcp.call_tool("save_map", {"text": mp, "path": str(tmp_path / "b.json"), "species": "dragon=2"})
+        return bad
+    asyncio.run(run())
+    d = json.loads((tmp_path / "a.json").read_text())
+    assert d["spawns"] == {"density": 1.5, "species": {"elephant": 0.0, "snake": 2.0}, "boss": False}
+    assert not (tmp_path / "b.json").exists()

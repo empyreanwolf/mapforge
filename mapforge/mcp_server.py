@@ -9,7 +9,7 @@ from mcp.server.fastmcp import FastMCP, Image as McpImage
 
 from .core import generate_variants, load_tile, save_tile, seam_error
 from .export import export_variants
-from .mapgen import LEGEND, generate_map, render_preview, validate_rows
+from .mapgen import LEGEND, SPECIES, clean_spawns, generate_map, map_json, render_preview, validate_rows
 
 mcp = FastMCP("mapforge")
 
@@ -52,14 +52,29 @@ def preview_map(text: str) -> McpImage:
 
 
 @mcp.tool()
-def save_map(text: str, path: str) -> str:
-    """Save a map for the game (JSON: {"version": 1, "rows": [...]}) at `path`. Refuses invalid maps."""
+def save_map(text: str, path: str, density: float = 1.0, species: str = "", boss: bool = True, herd: int = -1) -> str:
+    """Save a map for the game (JSON) at `path`. Refuses invalid maps.
+    Animal settings saved with the map: density = overall animal amount multiplier; species = comma list like
+    "elephant=0,snake=2,zebra=1.5" (multiplier per species, 0 = none; species: deer elephant lion snake warthog zebra);
+    boss = include the Alpha Lion; herd = zebra/deer beside the start (-1 = game default)."""
     rows = _rows(text)
     errs = validate_rows(rows)
     if errs:
         return "not saved: " + "; ".join(errs)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(json.dumps({"version": 1, "rows": rows}))
+    sp: dict = {}
+    if density != 1.0:
+        sp["density"] = density
+    if species.strip():
+        sp["species"] = {k.strip(): float(v) for k, v in (p.split("=") for p in species.split(",") if "=" in p)}
+        bad = [k for k in sp["species"] if k not in SPECIES]
+        if bad:
+            return "not saved: unknown species " + ", ".join(bad)
+    if not boss:
+        sp["boss"] = False
+    if herd >= 0:
+        sp["herd"] = herd
+    Path(path).write_text(json.dumps(map_json(rows, sp)))
     return f"saved {path}"
 
 

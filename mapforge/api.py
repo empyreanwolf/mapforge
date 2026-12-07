@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from PIL import Image
 
 from .core import generate_variants
-from .mapgen import LEGEND, generate_map, render_preview, validate_rows
+from .mapgen import LEGEND, clean_spawns, generate_map, map_json, render_preview, validate_rows
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -72,6 +72,8 @@ def _map(self: Handler) -> None:
         if self.path == "/map":
             m = generate_map(int(req.get("width", 48)), int(req.get("height", 32)), int(req.get("seed", 1)),
                              int(req.get("exits", 2)), req.get("bias"))
+            m["spawns"] = clean_spawns(req.get("spawns"))
+            m["json"] = map_json(m["rows"], m["spawns"])
             m["png_b64"] = _png_b64(render_preview(m["rows"]))
             return self._send(200, m)
         rows = _rows(req)

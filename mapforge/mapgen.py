@@ -253,3 +253,31 @@ def render_preview(rows: list[str], cell: int = 14, tiles_dir: str | Path | None
                 for xx in range(x * cell, (x + 1) * cell):
                     px[xx, yy] = rgb
     return img
+
+
+SPECIES = ("deer", "elephant", "lion", "snake", "warthog", "zebra")
+
+
+def clean_spawns(raw) -> dict:
+    """Per-map animal settings for the game: {"density": x, "species": {name: x}, "boss": bool, "herd": n}.
+    Multipliers 0..5 (0 = none of that species), herd 0..12. Unknown keys are dropped."""
+    out: dict = {}
+    if not isinstance(raw, dict):
+        return out
+    if "density" in raw:
+        out["density"] = min(5.0, max(0.0, float(raw["density"])))
+    if isinstance(raw.get("species"), dict):
+        out["species"] = {str(k): min(5.0, max(0.0, float(v))) for k, v in raw["species"].items()}
+    if "boss" in raw:
+        out["boss"] = bool(raw["boss"])
+    if "herd" in raw:
+        out["herd"] = min(12, max(0, int(raw["herd"])))
+    return out
+
+
+def map_json(rows, spawns=None) -> dict:
+    d = {"version": 1, "rows": list(rows)}
+    s = clean_spawns(spawns)
+    if s:
+        d["spawns"] = s
+    return d
