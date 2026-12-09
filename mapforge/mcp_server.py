@@ -143,6 +143,29 @@ def make_tile_variants(tile_path: str, count: int = 6, strength: float = 0.4, se
     return msg
 
 
+@mcp.tool()
+def make_transition_tiles(over_tile_path: str, under_tile_path: str = "", seed: int = 1, softness: float = 0.17,
+                          wobble: float = 0.8, out_dir: str = "transition_out", name: str = "over",
+                          game_root: str = "", over_kind: str = "path", under_kind: str = "grass") -> list:
+    """Soft blends between two ground types. Makes 16 tiles (dual grid) of the OVER ground with a feathered,
+    wobbly alpha edge, so grass-to-path borders blend instead of showing hard squares. softness 0 hard .. 0.4 very
+    soft; wobble bends the edge. Saved to out_dir; with game_root they are added to the game's manifest
+    ("transitions") and the game draws them. With under_tile_path returns a preview of a random blob."""
+    from .transitions import export_transitions, make_transition_tiles as _make, preview_transitions
+    over = load_tile(over_tile_path)
+    tiles = _make(over, seed, softness, wobble)
+    for i, t in enumerate(tiles):
+        save_tile(t, Path(out_dir) / f"{name}_{i:02d}.png")
+    if game_root:
+        export_transitions(tiles, name, over_kind, under_kind, game_root)
+    if under_tile_path:
+        import io
+        buf = io.BytesIO()
+        preview_transitions(load_tile(under_tile_path), tiles).convert("RGB").save(buf, "PNG")
+        return [f"16 transition tiles in {out_dir}", McpImage(data=buf.getvalue(), format="png")]
+    return [f"16 transition tiles in {out_dir}" + (f"; added to {game_root}" if game_root else "")]
+
+
 def main() -> None:
     mcp.run()
 

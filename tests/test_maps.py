@@ -149,3 +149,15 @@ def test_edit_and_walk_test():
     assert walk_test(rows)["ok"]
     r = walk_test(edit_rows(rows, [{"op": "set", "x": 2, "y": 3, "c": "r"}, {"op": "set", "x": 3, "y": 5, "c": "."}]))
     assert r["exits"][0]["steps"] is not None
+
+
+def test_transition_tiles_meet_at_shared_edges():
+    from PIL import Image
+    import numpy as np
+    from mapforge.transitions import make_transition_tiles
+    tiles = make_transition_tiles(Image.new("RGBA", (32, 32), (200, 120, 40, 255)), seed=2)
+    assert len(tiles) == 16
+    a = [np.asarray(t)[..., 3].astype(float) for t in tiles]
+    assert a[0].max() == 0 and a[15].min() == 255
+    # tile 2 (TR set) sits left of tile 1 (TL set): the edge they share has the same corners (1,0)
+    assert abs(a[2][:, -1] - a[1][:, 0]).mean() < 40
