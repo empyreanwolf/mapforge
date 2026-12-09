@@ -12,7 +12,7 @@ from PIL import Image
 from .wfc import Contradiction, PatternSet, solve
 
 EXAMPLES_DIR = Path(__file__).parent / "examples"
-MIN_SIZE, MAX_SIZE = (8, 8), (96, 64)
+MIN_SIZE, MAX_SIZE = (8, 8), (160, 112)
 
 LEGEND = {  # character -> (name, solid, colour). Mirrors MapData.TILES in the game.
     ".": ("grass", False, "#D9B84A"), "p": ("path", False, "#8B5A2B"), "w": ("water", False, "#2E8BC0"),
