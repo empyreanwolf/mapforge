@@ -27,6 +27,11 @@ def main(argv=None) -> None:
     tr.add_argument("--game", help="game root: also export into the game and update its manifest")
     tr.add_argument("--over-kind", default="path")
     tr.add_argument("--under-kind", default="grass")
+    pr = sub.add_parser("props", help="what a tile does in the game: hiding places")
+    pr.add_argument("--game", required=True, help="game root")
+    pr.add_argument("--tile", help="map letter, e.g. t for tall grass")
+    pr.add_argument("--hides", type=float, help="0 = no cover, 1 = invisible while still")
+    pr.add_argument("--list", action="store_true", help="show every tile and its hiding")
     m = sub.add_parser("map", help="generate a savanna map")
     m.add_argument("--width", type=int, default=48)
     m.add_argument("--height", type=int, default=32)
@@ -50,6 +55,12 @@ def main(argv=None) -> None:
             from .export import export_variants
             export_variants(tiles, a.kind, a.game, replace=a.replace)
             print(f"exported into {a.game} as '{a.kind}'")
+    elif a.cmd == "props":
+        from .tileprops import describe, set_hiding
+        if a.tile is not None and a.hides is not None:
+            set_hiding(a.game, a.tile, a.hides)
+            print(f"{a.tile} hides {a.hides}")
+        print(describe(a.game))
     elif a.cmd == "transitions":
         from .transitions import export_transitions, make_transition_tiles, preview_transitions
         over = load_tile(a.over)

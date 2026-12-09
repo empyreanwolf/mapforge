@@ -166,6 +166,18 @@ def make_transition_tiles(over_tile_path: str, under_tile_path: str = "", seed: 
     return [f"16 transition tiles in {out_dir}" + (f"; added to {game_root}" if game_root else "")]
 
 
+@mcp.tool()
+def set_tile_hiding(game_root: str, tile: str = "", hides: float = -1.0) -> str:
+    """What a tile does in the game: hiding. A tile with hiding conceals whoever stands in it, so animals
+    stop seeing the player (and each other) while they hold still in it - tall grass as a hiding place.
+    tile is the map letter (t tall grass, b bush, e reeds, w water...); hides 0 = no cover, 1 = invisible
+    while still. Call with game_root alone to list what every tile does now."""
+    from .tileprops import describe, set_hiding
+    if tile and hides >= 0.0:
+        set_hiding(game_root, tile, hides)
+    return describe(game_root)
+
+
 def main() -> None:
     mcp.run()
 

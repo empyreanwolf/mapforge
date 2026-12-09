@@ -8,6 +8,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
+from .tileprops import TILES, set_hiding
 from .core import generate_variants, load_tile, save_tile, seam_error, tile_check
 from .export import export_variants
 
@@ -26,6 +27,8 @@ class App(tk.Tk):
         self.keep: list[tk.BooleanVar] = []
         self._photos: list[ImageTk.PhotoImage] = []
         self.game_root = tk.StringVar(value=str(GAME_GUESS) if (GAME_GUESS / "project.godot").exists() else "")
+        self.prop_tile = tk.StringVar(value="t  Tall grass")
+        self.hides = tk.DoubleVar(value=0.0)
         self.kind = tk.StringVar(value="grass")
         self.count = tk.IntVar(value=8)
         self.strength = tk.DoubleVar(value=0.5)
@@ -59,6 +62,18 @@ class App(tk.Tk):
         ttk.Entry(side, textvariable=self.game_root, width=28).pack(anchor="w")
         ttk.Button(side, text="Browse...", command=self.pick_game).pack(anchor="w")
         ttk.Button(side, text="3. Export ticked to game", command=self.export_game).pack(fill="x", pady=(10, 0))
+        ttk.Separator(side).pack(fill="x", pady=10)
+        ttk.Label(side, text="Hiding places").pack(anchor="w")
+        ttk.Label(side, text="Pick a tile and say how well it hides\nwhoever stands in it.",
+                  foreground="#555").pack(anchor="w")
+        ttk.Combobox(side, textvariable=self.prop_tile,
+                     values=[f"{ch}  {name}" for ch, name in TILES.items()], width=16).pack(anchor="w")
+        ttk.Scale(side, from_=0.0, to=1.0, variable=self.hides, length=200,
+                  command=lambda _v: self.hides_label.configure(
+                      text=f"hides {self.hides.get():.2f}")).pack(anchor="w")
+        self.hides_label = ttk.Label(side, text="hides 0.00")
+        self.hides_label.pack(anchor="w")
+        ttk.Button(side, text="Save hiding to game", command=self.save_hiding).pack(fill="x", pady=(4, 0))
         ttk.Button(side, text="Save ticked to a folder...", command=self.save_folder).pack(fill="x", pady=2)
         row = ttk.Frame(side)
         row.pack(fill="x", pady=6)
@@ -145,6 +160,20 @@ class App(tk.Tk):
     def _tick(self, on: bool) -> None:
         for k in self.keep:
             k.set(on)
+
+    def save_hiding(self) -> None:
+        """Writes the hiding value for the chosen tile into the game's tile properties."""
+        root = self.game_root.get().strip()
+        if not root:
+            self.status.set("Pick the game folder first.")
+            return
+        tile = self.prop_tile.get().strip().split(" ")[0]
+        try:
+            set_hiding(root, tile, self.hides.get())
+        except (ValueError, OSError) as e:
+            self.status.set(str(e))
+            return
+        self.status.set(f"{TILES.get(tile, tile)} now hides {self.hides.get():.2f}")
 
     def pick_game(self) -> None:
         d = filedialog.askdirectory(title="Pick the game folder (the one with project.godot)")

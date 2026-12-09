@@ -35,6 +35,9 @@ How it works: `core.py` only does wrap-safe edits (roll, flip, rotate, small col
 ## Soft ground transitions
 `python -m mapforge transitions PATH_TILE.png --under GRASS_TILE.png --name path_on_grass --game ../digitalsafari` (MCP: `make_transition_tiles`) makes 16 tiles of the OVER ground (path) with a wobbly, feathered alpha edge, plus a preview PNG. Dual grid: a tile sits between four map cells and its index says which corners are OVER (TL 1, TR 2, BR 4, BL 8). The game draws grass everywhere, then these on top, so grass-to-path borders blend instead of showing hard squares. `--softness` (feather) and `--wobble` (how far the edge wanders) tune it; same seed, same tiles.
 
+## What a tile does: hiding places
+A tile can conceal whoever stands in it. In the window: pick a tile under **Hiding places**, drag the slider, **Save hiding to game**. Command line: `python -m mapforge props --game ../digitalsafari --tile t --hides 0.85` (`--list` shows every tile). MCP: `set_tile_hiding`. It writes `data/tile_props.json` in the game: `{"t": {"name": "Tall grass", "hides": 0.85}}`. 0 is no cover, 1 is invisible while you hold still. In the game, the player and the animals both vanish from sight while they stand in such a tile; moving fast or shooting gives you away.
+
 ## Animals per map
 A map file can carry `"spawns": {"density": 1, "species": {"elephant": 0, "snake": 2}, "boss": true, "herd": 3}` (all optional): overall amount, a multiplier per species (0 = none), the Alpha Lion on/off, and the start herd size. The game's map editor has sliders for it; `save_map` (MCP) and `POST /map` accept it too.
 

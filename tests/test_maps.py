@@ -161,3 +161,19 @@ def test_transition_tiles_meet_at_shared_edges():
     assert a[0].max() == 0 and a[15].min() == 255
     # tile 2 (TR set) sits left of tile 1 (TL set): the edge they share has the same corners (1,0)
     assert abs(a[2][:, -1] - a[1][:, 0]).mean() < 40
+
+
+def test_tile_hiding_is_saved_and_cleared(tmp_path):
+    from mapforge.tileprops import hiding_of, set_hiding
+    set_hiding(tmp_path, "t", 0.8)
+    assert hiding_of(tmp_path, "t") == 0.8
+    assert hiding_of(tmp_path, ".") == 0.0
+    set_hiding(tmp_path, "t", 0.0)
+    assert hiding_of(tmp_path, "t") == 0.0
+
+
+def test_unknown_tile_is_refused(tmp_path):
+    import pytest
+    from mapforge.tileprops import set_hiding
+    with pytest.raises(ValueError):
+        set_hiding(tmp_path, "Z", 0.5)
